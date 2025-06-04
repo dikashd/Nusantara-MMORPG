@@ -1,0 +1,11 @@
+{
+  "name": "MOONFOX",
+  "symbol": "MFOX",
+  "description": "Moonfox adalah meme coin komunitas Solana yang fokus pada eksplorasi dan kebebasan finansial.",
+  "image": "https://arweave.net/abc123xyz", 
+  "decimals": 6,
+  "attributes": [
+    { "trait_type": "Community", "value": "Solana" },
+    { "trait_type": "Spirit Animal", "value": "Fox" }
+  ]
+}
