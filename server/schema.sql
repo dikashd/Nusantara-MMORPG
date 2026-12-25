@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS characters (
   hp         INTEGER NOT NULL DEFAULT 100,
   max_hp     INTEGER NOT NULL DEFAULT 100,
   gold       INTEGER NOT NULL DEFAULT 0,
+  potions    INTEGER NOT NULL DEFAULT 1,
   pos_x      REAL NOT NULL DEFAULT 800,
   pos_y      REAL NOT NULL DEFAULT 600,
   created_at TEXT NOT NULL,
@@ -30,3 +31,16 @@ CREATE TABLE IF NOT EXISTS characters (
 );
 
 CREATE INDEX IF NOT EXISTS idx_characters_user ON characters(user_id);
+
+-- Status quest per karakter: stage + counter objektif ikut tersimpan
+-- (bukan hanya "selesai") supaya quest tidak rusak saat relog.
+CREATE TABLE IF NOT EXISTS quest_states (
+  character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  quest_id     TEXT NOT NULL,
+  stage        INTEGER NOT NULL DEFAULT 0,
+  progress     INTEGER NOT NULL DEFAULT 0,
+  status       TEXT NOT NULL DEFAULT 'available'
+               CHECK (status IN ('available','active','ready','done')),
+  updated_at   TEXT NOT NULL,
+  PRIMARY KEY (character_id, quest_id)
+);

@@ -19,6 +19,11 @@ var is_self := false
 var dir := "down"
 var target_pos := Vector2.ZERO
 var _walk_phase := 0.0
+var _attack_flash := 0.0
+
+func flash_attack() -> void:
+	_attack_flash = 1.0
+	queue_redraw()
 
 func setup(data: Dictionary, self_entity: bool) -> void:
 	character_id = int(data.get("characterId", data.get("id", 0)))
@@ -38,6 +43,9 @@ func set_target(pos: Vector2, new_dir: String) -> void:
 	dir = new_dir
 
 func _process(delta: float) -> void:
+	if _attack_flash > 0.0:
+		_attack_flash = maxf(0.0, _attack_flash - delta * 4.0)
+		queue_redraw()
 	if not is_self and position.distance_to(target_pos) > 1.0:
 		position = position.lerp(target_pos, clampf(delta * 10.0, 0.0, 1.0))
 		_walk_phase += delta * 10.0
@@ -60,6 +68,11 @@ func _draw() -> void:
 	# kepala + ikat kepala
 	draw_circle(Vector2(0, -16 + bob), 9.0, Color(0.93, 0.76, 0.6))
 	draw_arc(Vector2(0, -18 + bob), 9.0, PI, TAU, 16, color.darkened(0.2), 5.0)
+	# ayunan senjata saat menyerang (busur putih searah hadap)
+	if _attack_flash > 0.0:
+		var swing := (1.0 - _attack_flash) * PI * 0.9
+		draw_arc(Vector2(0, bob), 26.0, -swing - 0.4, -swing + 0.5, 16,
+			Color(1, 1, 1, _attack_flash * 0.9), 4.0)
 	# penunjuk arah hadap
 	var facing := Vector2.DOWN
 	match dir:

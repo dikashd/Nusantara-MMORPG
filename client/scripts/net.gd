@@ -10,6 +10,16 @@ signal chat_received(char_name: String, text: String)
 signal system_message(text: String)
 signal correction(pos: Vector2)
 signal disconnected
+signal enemies_state(enemies: Array)
+signal enemy_spawned(enemy: Dictionary)
+signal enemy_died(data: Dictionary)
+signal combat(data: Dictionary)
+signal player_stats(data: Dictionary)
+signal player_hp(character_id: int, hp: int, max_hp: int, level: int)
+signal player_died(data: Dictionary)
+signal quest_update(quest: Dictionary)
+signal dialog(data: Dictionary)
+signal attack_rejected(reason: String)
 
 var _peer: WebSocketPeer
 var _token := ""
@@ -39,6 +49,15 @@ func send_move(pos: Vector2, dir: String) -> void:
 
 func send_chat(text: String) -> void:
 	_send({"type": "chat", "text": text})
+
+func send_attack(enemy_id: String) -> void:
+	_send({"type": "attack", "enemyId": enemy_id})
+
+func send_talk_npc(npc_id: String) -> void:
+	_send({"type": "talk_npc", "npcId": npc_id})
+
+func send_use_potion() -> void:
+	_send({"type": "use_potion"})
 
 func _send(data: Dictionary) -> void:
 	if _peer and _peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
@@ -79,3 +98,24 @@ func _handle(msg: Dictionary) -> void:
 			system_message.emit(str(msg.get("text", "")))
 		"correction":
 			correction.emit(Vector2(float(msg.get("x", 0)), float(msg.get("y", 0))))
+		"enemies_state":
+			enemies_state.emit(msg.get("enemies", []))
+		"enemy_spawned":
+			enemy_spawned.emit(msg.get("enemy", {}))
+		"enemy_died":
+			enemy_died.emit(msg)
+		"combat":
+			combat.emit(msg)
+		"player_stats":
+			player_stats.emit(msg)
+		"player_hp":
+			player_hp.emit(int(msg.get("characterId", 0)), int(msg.get("hp", 0)),
+				int(msg.get("max_hp", 1)), int(msg.get("level", 1)))
+		"player_died":
+			player_died.emit(msg)
+		"quest_update":
+			quest_update.emit(msg.get("quest", {}))
+		"dialog":
+			dialog.emit(msg)
+		"attack_rejected":
+			attack_rejected.emit(str(msg.get("reason", "")))

@@ -4,6 +4,11 @@ extends Node2D
 ## Posisi dikirim ke server 10x/detik; server yang memvalidasi (anti-teleport).
 
 const EntityScript := preload("res://scripts/entity.gd")
+const EnemyScript := preload("res://scripts/enemy.gd")
+const NpcScript := preload("res://scripts/npc.gd")
+
+signal npc_clicked(npc_id: String)
+signal target_changed(enemy_name: String)
 const WORLD_SIZE := Vector2(1600, 1200)
 const SPEED := 200.0 # di bawah batas server 230 px/detik
 const TILE := 64
@@ -11,6 +16,12 @@ const TILE := 64
 var net: Node
 var self_entity: Node2D
 var entities: Dictionary = {} # character_id -> entity
+var enemies: Dictionary = {} # enemy_id -> enemy node
+var npcs: Dictionary = {} # npc_id -> npc node
+var target_enemy: Node2D
+var auto_attack := false
+var attack_range := 78.0
+var _attack_timer := 0.0
 var camera: Camera2D
 var _tap_target := Vector2.INF
 var _send_timer := 0.0
@@ -35,10 +46,165 @@ func setup(p_net: Node, welcome: Dictionary) -> void:
 	_spawn(welcome.get("self", {}), true)
 	for player in welcome.get("players", []):
 		_spawn(player, false)
+	for enemy in welcome.get("enemies", []):
+		_spawn_enemy(enemy)
+	for npc in welcome.get("npcs", []):
+		_spawn_npc(npc)
+	set_quest_marker(welcome.get("quest", {}))
+	if net == null:
+		return
 	net.player_joined.connect(func(player: Dictionary) -> void: _spawn(player, false))
 	net.player_left.connect(_on_player_left)
 	net.player_moved.connect(_on_player_moved)
 	net.correction.connect(_on_correction)
+	net.enemies_state.connect(_on_enemies_state)
+	net.enemy_spawned.connect(_spawn_enemy)
+	net.enemy_died.connect(_on_enemy_died)
+	net.combat.connect(_on_combat)
+	net.player_hp.connect(_on_player_hp)
+	net.player_died.connect(_on_player_died)
+	net.quest_update.connect(set_quest_marker)
+
+func _spawn_enemy(data: Dictionary) -> void:
+	var id := str(data.get("id", ""))
+	if id == "" or enemies.has(id):
+		return
+	var e: Node2D = EnemyScript.new()
+	e.setup(data)
+	add_child(e)
+	enemies[id] = e
+
+func _spawn_npc(data: Dictionary) -> void:
+	var id := str(data.get("id", ""))
+	if id == "" or npcs.has(id):
+		return
+	var n: Node2D = NpcScript.new()
+	n.setup(data)
+	add_child(n)
+	npcs[id] = n
+
+func set_quest_marker(quest: Dictionary) -> void:
+	var marker := ""
+	match str(quest.get("status", "")):
+		"available", "ready":
+			marker = "!"
+		"active":
+			marker = "?"
+	for n in npcs.values():
+		n.set_marker(marker)
+
+func _on_enemies_state(list: Array) -> void:
+	for data in list:
+		var id := str(data.get("id", ""))
+		if enemies.has(id):
+			enemies[id].apply_state(data)
+		else:
+			_spawn_enemy(data)
+
+func _on_enemy_died(data: Dictionary) -> void:
+	var id := str(data.get("enemyId", ""))
+	if enemies.has(id):
+		_float_text(Vector2(float(data.get("x", 0)), float(data.get("y", 0)) - 30),
+			"+%d XP  +%d gold" % [int(data.get("xp", 0)), int(data.get("gold", 0))],
+			Color(1, 0.9, 0.4), 16)
+		if target_enemy == enemies[id]:
+			target_enemy = null
+			auto_attack = false
+			target_changed.emit("")
+		enemies[id].queue_free()
+		enemies.erase(id)
+
+func _on_combat(data: Dictionary) -> void:
+	var pos := Vector2(float(data.get("x", 0)), float(data.get("y", 0)))
+	var dmg := int(data.get("damage", 0))
+	var crit := bool(data.get("crit", false))
+	if str(data.get("attacker", "")) == "player":
+		var id := str(data.get("enemyId", ""))
+		if enemies.has(id):
+			enemies[id].on_hit(int(data.get("targetHp", 0)))
+		if self_entity:
+			self_entity.flash_attack()
+		_float_text(pos + Vector2(0, -44), str(dmg) + ("!" if crit else ""),
+			Color(1, 0.55, 0.2) if crit else Color.WHITE, 24 if crit else 18)
+	else:
+		var id := str(data.get("enemyId", ""))
+		if enemies.has(id):
+			enemies[id].on_attack()
+		var cid := int(data.get("characterId", 0))
+		if entities.has(cid):
+			entities[cid].hp = int(data.get("targetHp", entities[cid].hp))
+			entities[cid].queue_redraw()
+		_float_text(pos + Vector2(0, -44), "-%d" % dmg, Color(1, 0.35, 0.3), 18)
+
+func _on_player_hp(character_id: int, hp: int, max_hp: int, level: int) -> void:
+	if entities.has(character_id):
+		entities[character_id].hp = hp
+		entities[character_id].max_hp = max_hp
+		entities[character_id].level = level
+		entities[character_id].queue_redraw()
+
+func _on_player_died(data: Dictionary) -> void:
+	var cid := int(data.get("characterId", 0))
+	if entities.has(cid):
+		entities[cid].position = Vector2(float(data.get("x", 800)), float(data.get("y", 600)))
+		entities[cid].target_pos = entities[cid].position
+	if self_entity and cid == self_entity.character_id:
+		auto_attack = false
+		target_enemy = null
+		_tap_target = Vector2.INF
+
+func _float_text(pos: Vector2, text: String, color: Color, size: int) -> void:
+	var label := Label.new()
+	label.text = text
+	label.position = pos - Vector2(40, 10)
+	label.custom_minimum_size.x = 80
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	label.add_theme_constant_override("shadow_offset_x", 2)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	label.z_index = 50
+	add_child(label)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "position:y", label.position.y - 46.0, 0.9)
+	tween.tween_property(label, "modulate:a", 0.0, 0.9).set_delay(0.25)
+	tween.chain().tween_callback(label.queue_free)
+
+func attack_pressed() -> void:
+	# Tombol serang / hotkey: serang target, atau musuh terdekat dalam 260px.
+	if target_enemy == null or not is_instance_valid(target_enemy):
+		target_enemy = _nearest_enemy(300.0)
+		if target_enemy:
+			_select(target_enemy)
+	if target_enemy:
+		auto_attack = true
+		_attack_timer = 0.0
+
+func _nearest_enemy(max_dist: float) -> Node2D:
+	if self_entity == null:
+		return null
+	var best: Node2D = null
+	var bd := max_dist
+	for e in enemies.values():
+		var d: float = self_entity.position.distance_to(e.position)
+		if d < bd:
+			bd = d
+			best = e
+	return best
+
+func _select(e: Node2D) -> void:
+	if target_enemy and is_instance_valid(target_enemy):
+		target_enemy.selected = false
+		target_enemy.queue_redraw()
+	target_enemy = e
+	if e:
+		e.selected = true
+		e.queue_redraw()
+		target_changed.emit(e.enemy_name)
+	else:
+		target_changed.emit("")
 
 func _spawn(data: Dictionary, is_self: bool) -> void:
 	var id := int(data.get("characterId", 0))
@@ -67,10 +233,36 @@ func _on_correction(pos: Vector2) -> void:
 		_tap_target = Vector2.INF
 
 func _unhandled_input(event: InputEvent) -> void:
+	var clicked := Vector2.INF
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_tap_target = get_global_mouse_position()
-	if event is InputEventScreenTouch and event.pressed:
-		_tap_target = get_canvas_transform().affine_inverse() * event.position
+		clicked = get_global_mouse_position()
+	elif event is InputEventScreenTouch and event.pressed:
+		clicked = get_canvas_transform().affine_inverse() * event.position
+	elif event is InputEventKey and event.pressed and not event.echo \
+			and (event.keycode == KEY_SPACE or event.keycode == KEY_F):
+		attack_pressed()
+		return
+	if clicked == Vector2.INF:
+		return
+	# klik NPC -> dialog; klik musuh -> target + auto-attack; selain itu gerak
+	for n in npcs.values():
+		if clicked.distance_to(n.position) < 42.0:
+			npc_clicked.emit(n.npc_id)
+			return
+	var best: Node2D = null
+	var bd := 46.0
+	for e in enemies.values():
+		var d: float = clicked.distance_to(e.position)
+		if d < bd:
+			bd = d
+			best = e
+	if best:
+		_select(best)
+		auto_attack = true
+		_attack_timer = 0.0
+	else:
+		auto_attack = false
+		_tap_target = clicked
 
 func _process(delta: float) -> void:
 	if self_entity == null:
@@ -85,7 +277,24 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		input_dir.y += 1
 	var moving := false
-	if input_dir != Vector2.ZERO:
+	if auto_attack and target_enemy and is_instance_valid(target_enemy) and input_dir == Vector2.ZERO:
+		# kejar target sampai dalam jangkauan, lalu serang berkala
+		# (server tetap memvalidasi range + cooldown).
+		var to_enemy: Vector2 = target_enemy.position - self_entity.position
+		if to_enemy.length() > attack_range * 0.8:
+			var step := to_enemy.normalized()
+			self_entity.position += step * SPEED * delta
+			self_entity.dir = _dir_name(step)
+			moving = true
+		else:
+			self_entity.dir = _dir_name(to_enemy)
+			_attack_timer -= delta
+			if _attack_timer <= 0.0:
+				_attack_timer = 0.45
+				if net:
+					net.send_attack(target_enemy.enemy_id)
+	elif input_dir != Vector2.ZERO:
+		auto_attack = false
 		_tap_target = Vector2.INF
 		input_dir = input_dir.normalized()
 		self_entity.position += input_dir * SPEED * delta
@@ -121,6 +330,18 @@ func _draw() -> void:
 		for tx in int(WORLD_SIZE.x / TILE):
 			var c := Color(0.16, 0.32, 0.18) if (tx + ty) % 2 == 0 else Color(0.14, 0.29, 0.16)
 			draw_rect(Rect2(tx * TILE, ty * TILE, TILE, TILE), c)
+	# zona hutan (utara) & reruntuhan (tenggara): tanah lebih gelap + label
+	draw_rect(Rect2(0, 0, WORLD_SIZE.x, 430), Color(0.05, 0.16, 0.08, 0.35))
+	draw_rect(Rect2(1020, 780, 580, 420), Color(0.32, 0.3, 0.28, 0.4))
+	for i in 7: # puing reruntuhan deterministik
+		var rx := 1080.0 + float((i * 173) % 440)
+		var ry := 840.0 + float((i * 131) % 300)
+		draw_rect(Rect2(rx, ry, 34, 22), Color(0.45, 0.44, 0.42))
+		draw_rect(Rect2(rx, ry, 34, 6), Color(0.58, 0.57, 0.54))
+	var font := ThemeDB.fallback_font
+	draw_string(font, Vector2(120, 70), "HUTAN DESA", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.35))
+	draw_string(font, Vector2(1170, 830), "RERUNTUHAN", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.4))
+	draw_string(font, Vector2(716, 520), "DESA", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.35))
 	# jalan tanah menyilang lewat tengah desa
 	draw_rect(Rect2(0, 568, WORLD_SIZE.x, 64), Color(0.45, 0.36, 0.24))
 	draw_rect(Rect2(768, 0, 64, WORLD_SIZE.y), Color(0.45, 0.36, 0.24))

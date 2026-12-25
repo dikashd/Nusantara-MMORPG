@@ -46,17 +46,56 @@ if (process.env.DATA_ENCRYPTION_KEY && /^[0-9a-fA-F]{64}$/.test(process.env.DATA
   console.warn('[warn] DATA_ENCRYPTION_KEY tidak valid (perlu 64 hex) — pakai kunci ephemeral (data terenkripsi lama tidak terbaca setelah restart). Set di server/.env untuk produksi.');
 }
 
-// ---------- dunia ----------
+// ---------- dunia & data game ----------
+// Angka combat mengikuti target: musuh normal mati 2-4 pukulan pemain
+// selevel, pemain tahan 5-8 pukulan musuh normal. Damage memakai formula
+// rasio dmg * K/(K+def) (def tidak pernah membuat kebal), variansi ±10%,
+// kritis 10% x1,6, dibulatkan sekali di akhir.
 export const WORLD = { width: 1600, height: 1200, maxSpeed: 230 }; // px, px/detik
+const PLAZA = { x: 800, y: 600 };
 const CLASSES = {
-  pendekar: { hp: 140 },
-  dukun: { hp: 90 },
-  pemburu: { hp: 110 },
+  pendekar: { hp: 140, atk: 16, def: 6, range: 78, cooldownMs: 650 },
+  dukun: { hp: 90, atk: 20, def: 3, range: 160, cooldownMs: 900 },
+  pemburu: { hp: 110, atk: 18, def: 4, range: 190, cooldownMs: 750 },
 };
+const xpToNext = (level) => 40 * level + 20 * level * level; // Lv1->2: 60 XP (cepat di awal)
+const ENEMY_TYPES = {
+  tuyul: { name: 'Tuyul', hp: 36, atk: 7, def: 1, xp: 18, gold: [8, 14], speed: 95, aggro: 170, respawnMs: 8000 },
+  hantu: { name: 'Hantu', hp: 55, atk: 11, def: 3, xp: 30, gold: [14, 22], speed: 80, aggro: 190, respawnMs: 12000 },
+  macan: { name: 'Macan Kumbang', hp: 85, atk: 15, def: 4, xp: 48, gold: [22, 36], speed: 125, aggro: 210, respawnMs: 15000 },
+};
+// Zona spawn: hutan utara/barat (tuyul+macan), reruntuhan tenggara (hantu+macan).
+const ENEMY_SPAWNS = [
+  ['tuyul', 350, 180], ['tuyul', 1150, 220], ['tuyul', 1250, 360], ['tuyul', 420, 980],
+  ['hantu', 1250, 900], ['hantu', 1360, 1010], ['hantu', 1140, 1030],
+  ['macan', 250, 860], ['macan', 1360, 240], ['macan', 1040, 150],
+];
+const NPCS = [{ id: 'tetua_wirya', name: 'Tetua Wirya', x: 884, y: 532 }];
+// Quest berantai Tetua Wirya. Stage 0=belum ambil, 1=buru tuyul,
+// 2=buru macan, 3=selesai. status: available/active/ready/done.
+const QUEST = {
+  id: 'tetua_pusaka',
+  title: 'Gangguan di Hutan Desa',
+  stages: [
+    null,
+    { target: 'tuyul', need: 5, label: 'Kalahkan 5 Tuyul di hutan', reward: { xp: 40, gold: 50, potions: 1 } },
+    { target: 'macan', need: 3, label: 'Kalahkan 3 Macan Kumbang', reward: { xp: 90, gold: 120, potions: 2 } },
+  ],
+};
+function rollDamage(atk, def) {
+  const crit = Math.random() < 0.10;
+  const variance = 0.9 + Math.random() * 0.2;
+  const dmg = Math.max(1, Math.round(atk * 50 / (50 + def) * variance * (crit ? 1.6 : 1)));
+  return { dmg, crit };
+}
 
 // ---------- db ----------
 const db = new DatabaseSync(DB_PATH);
 db.exec(fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8'));
+// Migrasi DB lama (sebelum kolom potions ada).
+if (!db.prepare("PRAGMA table_info(characters)").all().some((c) => c.name === 'potions')) {
+  db.exec('ALTER TABLE characters ADD COLUMN potions INTEGER NOT NULL DEFAULT 1');
+}
 const now = () => new Date().toISOString();
 
 // ---------- kripto ----------
@@ -143,7 +182,9 @@ function authUser(req) {
 const publicUser = (u) => ({ id: u.id, username: u.username, email: decryptField(u.email_enc), created_at: u.created_at });
 const publicChar = (c) => ({
   id: c.id, name: c.name, class: c.class, level: c.level, xp: c.xp,
-  hp: c.hp, max_hp: c.max_hp, gold: c.gold, pos_x: c.pos_x, pos_y: c.pos_y,
+  xp_next: xpToNext(c.level),
+  hp: c.hp, max_hp: c.max_hp, gold: c.gold, potions: c.potions ?? 1,
+  pos_x: c.pos_x, pos_y: c.pos_y,
   created_at: c.created_at, updated_at: c.updated_at,
 });
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -228,7 +269,9 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req);
         const posX = clamp(Number(body.pos_x ?? c.pos_x) || 0, 0, WORLD.width);
         const posY = clamp(Number(body.pos_y ?? c.pos_y) || 0, 0, WORLD.height);
-        const hp = clamp(Math.round(Number(body.hp ?? c.hp) || c.hp), 0, c.max_hp);
+        // HP hanya boleh turun lewat endpoint ini — heal hanya dari gameplay
+        // server (potion/respawn/regen), bukan dari kiriman client.
+        const hp = clamp(Math.round(Number(body.hp ?? c.hp) || c.hp), 0, Math.min(c.max_hp, c.hp));
         db.prepare('UPDATE characters SET pos_x = ?, pos_y = ?, hp = ?, updated_at = ? WHERE id = ?')
           .run(posX, posY, hp, now(), c.id);
         const updated = db.prepare('SELECT * FROM characters WHERE id = ?').get(c.id);
@@ -255,11 +298,124 @@ function broadcast(obj, exceptId = null) {
 }
 const snapshot = (p) => ({
   characterId: p.char.id, name: p.char.name, class: p.char.class,
-  level: p.char.level, hp: p.char.hp, max_hp: p.char.max_hp, x: p.x, y: p.y, dir: p.dir,
+  level: p.char.level, xp: p.char.xp, xp_next: xpToNext(p.char.level),
+  hp: p.char.hp, max_hp: p.char.max_hp, gold: p.char.gold,
+  potions: p.char.potions ?? 1, x: p.x, y: p.y, dir: p.dir,
 });
 function persistPosition(p) {
   db.prepare('UPDATE characters SET pos_x = ?, pos_y = ?, updated_at = ? WHERE id = ?')
     .run(p.x, p.y, now(), p.char.id);
+}
+function persistStats(p) {
+  const c = p.char;
+  db.prepare(`UPDATE characters SET level = ?, xp = ?, hp = ?, max_hp = ?, gold = ?,
+    potions = ?, pos_x = ?, pos_y = ?, updated_at = ? WHERE id = ?`)
+    .run(c.level, c.xp, c.hp, c.max_hp, c.gold, c.potions ?? 1, p.x, p.y, now(), c.id);
+}
+function sendStats(p, extra = {}) {
+  const msg = JSON.stringify({ type: 'player_stats', ...snapshot(p), ...extra });
+  if (p.ws.readyState === p.ws.OPEN) p.ws.send(msg);
+  broadcast({ type: 'player_hp', characterId: p.char.id, hp: p.char.hp, max_hp: p.char.max_hp, level: p.char.level }, p.char.id);
+}
+function gainXp(p, amount) {
+  const c = p.char;
+  c.xp += amount;
+  let leveled = false;
+  while (c.xp >= xpToNext(c.level)) {
+    c.xp -= xpToNext(c.level);
+    c.level += 1;
+    c.max_hp += 12;
+    c.hp = c.max_hp; // naik level = pulih penuh (reward yang terasa)
+    leveled = true;
+  }
+  return leveled;
+}
+
+// ---------- musuh (FSM: idle/wander -> chase -> attack -> return -> dead) ----------
+// Perception dibaca tiap tick server; aggro masuk di radius aggro, lepas di
+// 1,6x radius / jarak dari rumah > 380 (hysteresis, anti flicker).
+const enemies = new Map();
+ENEMY_SPAWNS.forEach(([kind, x, y], i) => {
+  const t = ENEMY_TYPES[kind];
+  enemies.set(`e${i + 1}`, {
+    id: `e${i + 1}`, kind, name: t.name, x, y, homeX: x, homeY: y,
+    hp: t.hp, max_hp: t.hp, state: 'idle', targetId: null,
+    wanderX: x, wanderY: y, nextWanderAt: 0, lastAttackAt: 0, respawnAt: 0,
+  });
+});
+const enemySnapshot = (e) => ({
+  id: e.id, kind: e.kind, name: e.name, x: Math.round(e.x), y: Math.round(e.y),
+  hp: e.hp, max_hp: e.max_hp, state: e.state,
+});
+
+// ---------- quest ----------
+function getQuest(characterId) {
+  let row = db.prepare('SELECT * FROM quest_states WHERE character_id = ? AND quest_id = ?')
+    .get(characterId, QUEST.id);
+  if (!row) {
+    db.prepare('INSERT INTO quest_states (character_id, quest_id, stage, progress, status, updated_at) VALUES (?, ?, 0, 0, ?, ?)')
+      .run(characterId, QUEST.id, 'available', now());
+    row = { stage: 0, progress: 0, status: 'available' };
+  }
+  const stageDef = QUEST.stages[row.stage] || null;
+  return {
+    id: QUEST.id, title: QUEST.title, stage: row.stage, progress: row.progress,
+    status: row.status, need: stageDef ? stageDef.need : 0,
+    label: row.status === 'done' ? 'Quest selesai. Desa aman kembali.'
+      : row.status === 'available' ? 'Bicara dengan Tetua Wirya di alun-alun'
+      : row.status === 'ready' ? 'Lapor ke Tetua Wirya'
+      : stageDef.label,
+  };
+}
+function saveQuest(characterId, q) {
+  db.prepare(`INSERT INTO quest_states (character_id, quest_id, stage, progress, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(character_id, quest_id) DO UPDATE SET
+      stage = excluded.stage, progress = excluded.progress,
+      status = excluded.status, updated_at = excluded.updated_at`)
+    .run(characterId, QUEST.id, q.stage, q.progress, q.status, now());
+}
+function questOnKill(p, kind) {
+  const q = getQuest(p.char.id);
+  if (q.status !== 'active') return;
+  const stageDef = QUEST.stages[q.stage];
+  if (!stageDef || stageDef.target !== kind) return;
+  q.progress += 1;
+  if (q.progress >= stageDef.need) q.status = 'ready';
+  saveQuest(p.char.id, q);
+  p.ws.send(JSON.stringify({ type: 'quest_update', quest: getQuest(p.char.id) }));
+}
+function talkToNpc(p) {
+  const q = getQuest(p.char.id);
+  let text;
+  if (q.status === 'available') {
+    q.stage = 1; q.progress = 0; q.status = 'active'; saveQuest(p.char.id, q);
+    text = 'Nak, tuyul-tuyul mengganggu hutan desa dan mencuri gabah warga. '
+      + 'Kalahkan 5 Tuyul, lalu kembali padaku. Hati-hati, macan juga berkeliaran.';
+  } else if (q.status === 'active') {
+    const s = QUEST.stages[q.stage];
+    text = `Tugasmu belum tuntas: ${s.label} (${q.progress}/${s.need}). Jaga dirimu, minum potion bila terluka.`;
+  } else if (q.status === 'ready') {
+    const reward = QUEST.stages[q.stage].reward;
+    p.char.gold += reward.gold;
+    p.char.potions = (p.char.potions ?? 1) + reward.potions;
+    const leveled = gainXp(p, reward.xp);
+    if (q.stage >= 2) { q.stage = 3; q.status = 'done'; }
+    else { q.stage += 1; q.progress = 0; q.status = 'active'; }
+    saveQuest(p.char.id, q);
+    persistStats(p);
+    sendStats(p, { levelUp: leveled });
+    text = q.status === 'done'
+      ? `Luar biasa! Hutan desa aman kembali. Terimalah ${reward.gold} gold dan ${reward.potions} potion. Namamu akan dikenang warga.`
+      : `Kerja bagus! Ini ${reward.gold} gold dan ${reward.potions} potion. Tapi Macan Kumbang masih mengancam — kalahkan 3 ekor, Nak.`;
+  } else {
+    text = 'Desa berutang budi padamu. Istirahatlah di alun-alun, HP-mu pulih perlahan di sini.';
+  }
+  p.ws.send(JSON.stringify({
+    type: 'dialog', npcId: 'tetua_wirya', name: 'Tetua Wirya', text,
+    quest: getQuest(p.char.id),
+  }));
+  p.ws.send(JSON.stringify({ type: 'quest_update', quest: getQuest(p.char.id) }));
 }
 const sanitizeChat = (text) => String(text || '')
   .replace(/[\u0000-\u001f\u007f<>]/g, '')
@@ -283,13 +439,20 @@ wss.on('connection', (ws) => {
       if (!c) return ws.close(4004, 'karakter tidak ditemukan');
       const existing = players.get(c.id);
       if (existing) existing.ws.close(4005, 'login dari tempat lain');
-      me = { ws, char: c, x: c.pos_x, y: c.pos_y, dir: 'down', lastMoveAt: Date.now(), chatTimes: [] };
+      if (c.hp <= 0) { c.hp = c.max_hp; c.pos_x = PLAZA.x; c.pos_y = PLAZA.y; }
+      me = {
+        ws, char: c, x: c.pos_x, y: c.pos_y, dir: 'down', lastMoveAt: Date.now(),
+        chatTimes: [], lastAttackAt: 0, lastPotionAt: 0, lastHurtAt: 0,
+      };
       players.set(c.id, me);
       clearTimeout(authTimeout);
       ws.send(JSON.stringify({
         type: 'welcome',
         self: snapshot(me),
         players: [...players.values()].filter((p) => p !== me).map(snapshot),
+        enemies: [...enemies.values()].filter((e) => e.state !== 'dead').map(enemySnapshot),
+        npcs: NPCS,
+        quest: getQuest(c.id),
         world: WORLD,
       }));
       broadcast({ type: 'player_joined', player: snapshot(me) }, c.id);
@@ -329,6 +492,82 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'attack') {
+      // Client hanya mengirim niat + target id; range/cooldown/damage server.
+      const e = enemies.get(String(msg.enemyId || ''));
+      const cls = CLASSES[me.char.class];
+      const t = Date.now();
+      if (!e || e.state === 'dead') {
+        ws.send(JSON.stringify({ type: 'attack_rejected', reason: 'target tidak ada/sudah mati' }));
+        return;
+      }
+      if (t - me.lastAttackAt < cls.cooldownMs) {
+        ws.send(JSON.stringify({ type: 'attack_rejected', reason: 'cooldown' }));
+        return;
+      }
+      const dist = Math.hypot(e.x - me.x, e.y - me.y);
+      if (dist > cls.range + 14) {
+        ws.send(JSON.stringify({ type: 'attack_rejected', reason: 'di luar jangkauan', dist: Math.round(dist), range: cls.range }));
+        return;
+      }
+      me.lastAttackAt = t;
+      const atk = cls.atk + (me.char.level - 1) * 2;
+      const { dmg, crit } = rollDamage(atk, ENEMY_TYPES[e.kind].def);
+      e.hp = Math.max(0, e.hp - dmg);
+      e.targetId = me.char.id;
+      if (e.state === 'idle' || e.state === 'wander' || e.state === 'return') e.state = 'chase';
+      broadcast({
+        type: 'combat', attacker: 'player', characterId: me.char.id, enemyId: e.id,
+        damage: dmg, crit, targetHp: e.hp, targetMaxHp: e.max_hp, x: Math.round(e.x), y: Math.round(e.y),
+      });
+      if (e.hp <= 0) {
+        e.state = 'dead';
+        e.respawnAt = t + ENEMY_TYPES[e.kind].respawnMs;
+        e.targetId = null;
+        const goldGain = ENEMY_TYPES[e.kind].gold[0]
+          + Math.floor(Math.random() * (ENEMY_TYPES[e.kind].gold[1] - ENEMY_TYPES[e.kind].gold[0] + 1));
+        me.char.gold += goldGain;
+        const leveled = gainXp(me, ENEMY_TYPES[e.kind].xp);
+        persistStats(me);
+        broadcast({
+          type: 'enemy_died', enemyId: e.id, kind: e.kind, killerId: me.char.id,
+          xp: ENEMY_TYPES[e.kind].xp, gold: goldGain, x: Math.round(e.x), y: Math.round(e.y),
+        });
+        sendStats(me, { levelUp: leveled });
+        questOnKill(me, e.kind);
+      }
+      return;
+    }
+
+    if (msg.type === 'talk_npc') {
+      const npc = NPCS.find((n) => n.id === String(msg.npcId || ''));
+      if (!npc || Math.hypot(npc.x - me.x, npc.y - me.y) > 110) {
+        ws.send(JSON.stringify({ type: 'system', text: 'Terlalu jauh dari NPC.' }));
+        return;
+      }
+      talkToNpc(me);
+      return;
+    }
+
+    if (msg.type === 'use_potion') {
+      const t = Date.now();
+      if (t - me.lastPotionAt < 1000) return;
+      if ((me.char.potions ?? 0) <= 0) {
+        ws.send(JSON.stringify({ type: 'system', text: 'Potion habis. Selesaikan quest Tetua untuk dapat lagi.' }));
+        return;
+      }
+      if (me.char.hp >= me.char.max_hp) {
+        ws.send(JSON.stringify({ type: 'system', text: 'HP sudah penuh.' }));
+        return;
+      }
+      me.lastPotionAt = t;
+      me.char.potions -= 1;
+      me.char.hp = Math.min(me.char.max_hp, me.char.hp + Math.round(me.char.max_hp * 0.4));
+      persistStats(me);
+      sendStats(me, { healed: true });
+      return;
+    }
+
     if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong', at: Date.now() }));
   });
 
@@ -341,6 +580,108 @@ wss.on('connection', (ws) => {
     }
   });
 });
+
+// ---------- tick dunia: AI musuh + regen (5x/detik) ----------
+function killPlayer(p) {
+  const goldLost = Math.floor(p.char.gold * 0.1);
+  p.char.gold -= goldLost;
+  p.char.hp = p.char.max_hp;
+  p.x = PLAZA.x; p.y = PLAZA.y;
+  for (const e of enemies.values()) if (e.targetId === p.char.id) { e.targetId = null; e.state = 'return'; }
+  persistStats(p);
+  broadcast({ type: 'player_died', characterId: p.char.id, goldLost, x: p.x, y: p.y });
+  broadcast({ type: 'player_moved', characterId: p.char.id, x: p.x, y: p.y, dir: 'down' }, p.char.id);
+  sendStats(p, { died: true, goldLost });
+}
+setInterval(() => {
+  const t = Date.now();
+  const dt = 0.2;
+  let anyEnemyMoved = false;
+  for (const e of enemies.values()) {
+    const type = ENEMY_TYPES[e.kind];
+    if (e.state === 'dead') {
+      if (t >= e.respawnAt) {
+        e.hp = e.max_hp; e.x = e.homeX; e.y = e.homeY; e.state = 'idle'; e.targetId = null;
+        broadcast({ type: 'enemy_spawned', enemy: enemySnapshot(e) });
+      }
+      continue;
+    }
+    // perception: pemain terdekat
+    let nearest = null; let nearestDist = Infinity;
+    for (const p of players.values()) {
+      const d = Math.hypot(p.x - e.x, p.y - e.y);
+      if (d < nearestDist) { nearestDist = d; nearest = p; }
+    }
+    const homeDist = Math.hypot(e.homeX - e.x, e.homeY - e.y);
+    if ((e.state === 'idle' || e.state === 'wander') && nearest && nearestDist <= type.aggro) {
+      e.state = 'chase'; e.targetId = nearest.char.id;
+    }
+    if (e.state === 'chase' || e.state === 'attack') {
+      const target = e.targetId != null ? players.get(e.targetId) : null;
+      if (!target || homeDist > 380 || Math.hypot(target.x - e.x, target.y - e.y) > type.aggro * 1.7) {
+        e.state = 'return'; e.targetId = null;
+      } else {
+        const d = Math.hypot(target.x - e.x, target.y - e.y);
+        if (d <= 48) {
+          e.state = 'attack';
+          if (t - e.lastAttackAt >= 1200) {
+            e.lastAttackAt = t;
+            const { dmg, crit } = rollDamage(type.atk, CLASSES[target.char.class].def);
+            target.char.hp = Math.max(0, target.char.hp - dmg);
+            target.lastHurtAt = t;
+            broadcast({
+              type: 'combat', attacker: 'enemy', enemyId: e.id, characterId: target.char.id,
+              damage: dmg, crit, targetHp: target.char.hp, targetMaxHp: target.char.max_hp,
+              x: Math.round(target.x), y: Math.round(target.y),
+            });
+            if (target.char.hp <= 0) killPlayer(target);
+            else { persistStats(target); sendStats(target); }
+          }
+        } else {
+          e.state = 'chase';
+          e.x += (target.x - e.x) / d * type.speed * dt;
+          e.y += (target.y - e.y) / d * type.speed * dt;
+          anyEnemyMoved = true;
+        }
+      }
+    } else if (e.state === 'return') {
+      const d = Math.hypot(e.homeX - e.x, e.homeY - e.y);
+      if (d < 8) { e.state = 'idle'; e.hp = Math.min(e.max_hp, e.hp + 5); }
+      else {
+        e.x += (e.homeX - e.x) / d * type.speed * dt;
+        e.y += (e.homeY - e.y) / d * type.speed * dt;
+        anyEnemyMoved = true;
+      }
+    } else {
+      // idle/wander di sekitar rumah
+      if (t >= e.nextWanderAt) {
+        e.nextWanderAt = t + 2500 + Math.random() * 2500;
+        e.wanderX = e.homeX + (Math.random() * 140 - 70);
+        e.wanderY = e.homeY + (Math.random() * 140 - 70);
+        e.state = 'wander';
+      }
+      const d = Math.hypot(e.wanderX - e.x, e.wanderY - e.y);
+      if (d > 6) {
+        e.x += (e.wanderX - e.x) / d * type.speed * 0.35 * dt;
+        e.y += (e.wanderY - e.y) / d * type.speed * 0.35 * dt;
+        anyEnemyMoved = true;
+      } else e.state = 'idle';
+    }
+  }
+  if (anyEnemyMoved && players.size) {
+    broadcast({
+      type: 'enemies_state',
+      enemies: [...enemies.values()].filter((e) => e.state !== 'dead').map(enemySnapshot),
+    });
+  }
+  // regen HP di luar combat (tidak diserang 5 detik): +5/detik
+  for (const p of players.values()) {
+    if (p.char.hp > 0 && p.char.hp < p.char.max_hp && t - (p.lastHurtAt || 0) > 5000) {
+      p.char.hp = Math.min(p.char.max_hp, p.char.hp + 1);
+      if (p.char.hp % 5 === 0 || p.char.hp >= p.char.max_hp) { persistStats(p); sendStats(p); }
+    }
+  }
+}, 200).unref();
 
 // heartbeat: putus koneksi mati
 setInterval(() => {

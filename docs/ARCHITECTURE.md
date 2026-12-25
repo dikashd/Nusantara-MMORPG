@@ -1,6 +1,7 @@
 # Arsitektur Mystic Nusa MMORPG
 
-MVP: login/register, buat karakter, gerak online tersinkron, chat, simpan data.
+MVP+: login/register, buat karakter, gerak online tersinkron, chat, simpan data,
+combat melawan musuh (Tuyul/Hantu/Macan), quest berantai NPC, XP/level/gold/potion.
 Satu project Godot 4 (GDScript) untuk **Web + Android + iOS**; backend Node.js
 di subdomain domain Mystic Nusa.
 
@@ -24,11 +25,22 @@ di subdomain domain Mystic Nusa.
   `Cross-Origin-Embedder-Policy: require-corp` di hosting web.
 - **WebSocket, bukan UDP/ENet**: browser tidak bisa UDP. WebSocket (WSS)
   jalan di web dan mobile dengan jalur yang sama.
-- **Server authoritative ringan**: client mengirim niat gerak; server
-  memvalidasi kecepatan maksimum (230 px/detik + slack jitter) dan batas
-  dunia, menolak teleport dengan pesan `correction`, dan menjadi sumber
-  kebenaran posisi yang dibroadcast ke pemain lain. Posisi tersimpan ke DB
-  saat disconnect.
+- **Server authoritative**: client mengirim niat (gerak/serang/bicara/minum
+  potion); server memvalidasi kecepatan maksimum (230 px/detik + slack
+  jitter), batas dunia, jangkauan + cooldown serangan, dan menghitung
+  damage/HP/XP/gold/quest. Teleport ditolak dengan pesan `correction`.
+  Posisi + stat tersimpan ke DB saat berubah dan saat disconnect.
+- **Combat**: damage formula rasio `atk * 50/(50+def)`, variansi ±10%,
+  kritis 10% x1,6 — musuh normal mati 2-4 pukulan selevel, def tidak pernah
+  membuat kebal. Kelas beda jangkauan/cooldown (Pendekar dekat-cepat,
+  Dukun/Pemburu jarak jauh). Mati = respawn alun-alun, gold -10%.
+- **AI musuh (FSM di server, tick 5x/detik)**: idle/wander -> chase (aggro
+  radius) -> attack (cooldown 1,2 dtk) -> return (leash 380px / target
+  menjauh 1,7x aggro, hysteresis anti-flicker) -> dead -> respawn timer.
+  Zona: hutan utara/barat (Tuyul/Macan), reruntuhan tenggara (Hantu/Macan).
+- **Quest**: Tetua Wirya di alun-alun, berantai 2 tahap (5 Tuyul -> 3 Macan),
+  status + counter objektif tersimpan per karakter (`quest_states`), reward
+  XP/gold/potion hanya diberikan server saat lapor.
 
 ## Alur auth
 
@@ -58,11 +70,13 @@ adalah pekerjaan lanjutan.
 | PATCH | `/api/characters/:id/save` | simpan `pos_x/pos_y/hp` (server clamp) |
 | DELETE | `/api/characters/:id` | hapus karakter |
 
-Kelas: `pendekar` (HP 140), `dukun` (90), `pemburu` (110).
+Kelas: `pendekar` (HP 140, ATK 16, DEF 6, jangkauan 78), `dukun` (90/20/3/160),
+`pemburu` (110/18/4/190). XP ke level berikut: `40*L + 20*L^2`.
 
-Catatan anti-cheat: endpoint save sengaja **hanya** menerima posisi + HP dan
-meng-clamp keduanya. Level/XP/gold tidak bisa diubah lewat API — nanti hanya
-berubah lewat gameplay yang dihitung server (combat/quest), bukan dari client.
+Catatan anti-cheat: endpoint save sengaja **hanya** menerima posisi + HP,
+meng-clamp posisi, dan HP hanya boleh turun (heal hanya dari gameplay
+server). Level/XP/gold/potion tidak bisa diubah lewat API — hanya berubah
+lewat combat/quest yang dihitung server, bukan dari client.
 
 ## Protokol WebSocket (JSON)
 
@@ -72,13 +86,27 @@ Client → server:
 {"type":"auth","token":"<jwt>","characterId":1}
 {"type":"move","x":830,"y":600,"dir":"right"}
 {"type":"chat","text":"Halo!"}
+{"type":"attack","enemyId":"e2"}
+{"type":"talk_npc","npcId":"tetua_wirya"}
+{"type":"use_potion"}
 {"type":"ping"}
 ```
 
 Server → client:
 
 ```json
-{"type":"welcome","self":{...},"players":[...],"world":{"width":1600,"height":1200,"maxSpeed":230}}
+{"type":"welcome","self":{...},"players":[...],"enemies":[...],"npcs":[...],"quest":{...},"world":{"width":1600,"height":1200,"maxSpeed":230}}
+{"type":"enemies_state","enemies":[...]}
+{"type":"enemy_spawned","enemy":{...}}
+{"type":"enemy_died","enemyId":"e2","kind":"tuyul","killerId":1,"xp":18,"gold":11,"x":1150,"y":250}
+{"type":"combat","attacker":"player","characterId":1,"enemyId":"e2","damage":16,"crit":false,"targetHp":20,"targetMaxHp":36,"x":1150,"y":250}
+{"type":"combat","attacker":"enemy","enemyId":"e9","characterId":1,"damage":11,"crit":false,"targetHp":129,"targetMaxHp":140,"x":830,"y":600}
+{"type":"attack_rejected","reason":"di luar jangkauan","dist":420,"range":78}
+{"type":"player_stats","characterId":1,"level":2,"xp":30,"xp_next":160,"hp":152,"max_hp":152,"gold":120,"potions":2,"levelUp":true}
+{"type":"player_hp","characterId":2,"hp":80,"max_hp":102,"level":2}
+{"type":"player_died","characterId":1,"goldLost":12,"x":800,"y":600}
+{"type":"quest_update","quest":{"id":"tetua_pusaka","stage":1,"progress":3,"need":5,"status":"active","label":"Kalahkan 5 Tuyul di hutan"}}
+{"type":"dialog","npcId":"tetua_wirya","name":"Tetua Wirya","text":"...","quest":{...}}
 {"type":"player_joined","player":{...}}
 {"type":"player_left","characterId":2}
 {"type":"player_moved","characterId":2,"x":830,"y":600,"dir":"right"}
@@ -133,8 +161,10 @@ Dev memakai SQLite via `node:sqlite` (tanpa dependensi native). Skema di
 5. Android: export AAB dari preset Android (butuh Android SDK + keystore
    rilis). iOS: butuh Mac + Xcode + akun Apple Developer untuk signing.
 
-## Belum ada di MVP
+## Belum ada
 
-Combat, musuh/NPC, quest, inventory/equipment, guild, marketplace, party,
-peta kedua, animasi sprite (karakter masih digambar prosedural), suara,
-penyimpanan token persisten, verifikasi email/reset password, panel admin.
+Inventory/equipment (selain potion), skill aktif per kelas, guild,
+marketplace, party, peta kedua/dungeon, boss, animasi sprite (karakter &
+musuh masih digambar prosedural), suara, penyimpanan token persisten,
+verifikasi email/reset password, panel admin, export Web/Android/iOS yang
+sudah dibuild.
