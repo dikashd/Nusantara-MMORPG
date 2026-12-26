@@ -74,6 +74,7 @@ async function main() {
   const tokenB = regB.json.token;
   const charB = await api('POST', '/api/characters', { name: `Sinta${stamp}`, class: 'dukun' }, tokenB);
   check('buat karakter B', charB.status === 201 && charB.json.character.max_hp === 90);
+  check('MP awal per kelas (pendekar 50, dukun 100, penuh)', charA.json.character.mp === 50 && charA.json.character.max_mp === 50 && charB.json.character.mp === 100 && charB.json.character.max_mp === 100, JSON.stringify({a: charA.json.character, b: charB.json.character}));
 
   // --- save & ambil lagi (clamp posisi di luar dunia) ---
   const idA = charA.json.character.id;
@@ -88,6 +89,7 @@ async function main() {
   // --- WebSocket: dua pemain ---
   const a = await wsClient(tokenA, idA);
   check('WS A welcome + posisi spawn dari save', a.welcome.self.x === 800 && a.welcome.self.y === 600);
+  check('welcome self membawa mp/max_mp', a.welcome.self.mp === 50 && a.welcome.self.max_mp === 50, JSON.stringify(a.welcome.self));
   const b = await wsClient(tokenB, charB.json.character.id);
   check('WS B melihat A di daftar pemain', b.welcome.players.some((p) => p.characterId === idA));
   const joined = await a.waitFor((m) => m.type === 'player_joined' && m.player.characterId === charB.json.character.id);

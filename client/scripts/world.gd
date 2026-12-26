@@ -6,12 +6,25 @@ extends Node2D
 const EntityScript := preload("res://scripts/entity.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
 const NpcScript := preload("res://scripts/npc.gd")
+const Palette := preload("res://scripts/palette.gd")
+const LanternScript := preload("res://scripts/lantern.gd")
+const AmbientParticlesScript := preload("res://scripts/ambient_particles.gd")
+const UiThemeScript := preload("res://scripts/ui_theme.gd")
 
 signal npc_clicked(npc_id: String)
 signal target_changed(enemy_name: String)
 const WORLD_SIZE := Vector2(1600, 1200)
 const SPEED := 200.0 # di bawah batas server 230 px/detik
 const TILE := 64
+## Titik kunci lentera (D01-H18): empat sisi alun-alun, jalan
+## barat/timur, gerbang hutan utara, jalan selatan, tepi kolam,
+## hutan timur, mulut + dalam reruntuhan. Posisi tetap agar semua
+## client melihat pencahayaan yang sama.
+const LANTERN_POSITIONS: Array[Vector2] = [
+	Vector2(704, 600), Vector2(896, 600), Vector2(800, 504), Vector2(800, 696),
+	Vector2(240, 556), Vector2(1360, 556), Vector2(756, 200), Vector2(844, 1010),
+	Vector2(428, 392), Vector2(1150, 150), Vector2(1052, 812), Vector2(1330, 960),
+]
 
 var net: Node
 var self_entity: Node2D
@@ -36,10 +49,33 @@ func _ready() -> void:
 		var p := Vector2(rng.randf_range(60, WORLD_SIZE.x - 60), rng.randf_range(60, WORLD_SIZE.y - 60))
 		if p.distance_to(Vector2(800, 600)) > 140.0:
 			_trees.append(p)
+	# Senja biru (D01-H18): CanvasModulate meredupkan kanvas dunia
+	# saja (UI CanvasLayer tidak ikut) agar PointLight2D lentera
+	# hangat terbaca melawan biru malam, sesuai arah palet.
+	var dusk := CanvasModulate.new()
+	dusk.color = Palette.NIGHT_SKY.lerp(Palette.MOON, 0.58)
+	add_child(dusk)
+	for i in LANTERN_POSITIONS.size():
+		var lantern: Node2D = LanternScript.new()
+		lantern.position = LANTERN_POSITIONS[i]
+		# ritme kedip beda per lentera; 4 lentera alun-alun lebih redup
+		# agar cahayanya yang tumpang tindih tidak membakar tengah plaza
+		lantern.setup(float(i) * 1.618, 0.62 if i < 4 else 1.0)
+		add_child(lantern)
+	# Partikel ambient (D01-H19): debu emas + kunang-kunang,
+	# murni visual client di atas kanvas dunia yang bersenja.
+	var ambient: Node2D = AmbientParticlesScript.new()
+	ambient.setup(WORLD_SIZE)
+	add_child(ambient)
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = true
 	add_child(camera)
 	camera.make_current()
+
+## Posisi pohon deterministik untuk minimap (D01-H13).
+func tree_positions() -> Array[Vector2]:
+	return _trees
+
 
 func setup(p_net: Node, welcome: Dictionary) -> void:
 	net = p_net
@@ -159,9 +195,14 @@ func _float_text(pos: Vector2, text: String, color: Color, size: int) -> void:
 	label.position = pos - Vector2(40, 10)
 	label.custom_minimum_size.x = 80
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Angka damage = font judul pixel + outline navy agar terbaca di
+	# atas rumput terang (label ini di luar root theme CanvasLayer).
+	label.add_theme_font_override("font", UiThemeScript.title_font(700))
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	label.add_theme_color_override("font_outline_color", Palette.NAVY_LINE)
+	label.add_theme_constant_override("outline_size", 6)
+	label.add_theme_color_override("font_shadow_color", Palette.NAVY_LINE)
 	label.add_theme_constant_override("shadow_offset_x", 2)
 	label.add_theme_constant_override("shadow_offset_y", 2)
 	label.z_index = 50
@@ -338,7 +379,7 @@ func _draw() -> void:
 		var ry := 840.0 + float((i * 131) % 300)
 		draw_rect(Rect2(rx, ry, 34, 22), Color(0.45, 0.44, 0.42))
 		draw_rect(Rect2(rx, ry, 34, 6), Color(0.58, 0.57, 0.54))
-	var font := ThemeDB.fallback_font
+	var font := UiThemeScript.title_font(600) # label zona = font judul pixel
 	draw_string(font, Vector2(120, 70), "HUTAN DESA", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.35))
 	draw_string(font, Vector2(1170, 830), "RERUNTUHAN", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.4))
 	draw_string(font, Vector2(716, 520), "DESA", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.35))

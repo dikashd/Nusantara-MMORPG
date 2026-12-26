@@ -19,6 +19,7 @@ signal player_hp(character_id: int, hp: int, max_hp: int, level: int)
 signal player_died(data: Dictionary)
 signal quest_update(quest: Dictionary)
 signal dialog(data: Dictionary)
+signal dialog_closed
 signal attack_rejected(reason: String)
 
 var _peer: WebSocketPeer
@@ -55,6 +56,9 @@ func send_attack(enemy_id: String) -> void:
 
 func send_talk_npc(npc_id: String) -> void:
 	_send({"type": "talk_npc", "npcId": npc_id})
+
+func send_dialog_choice(npc_id: String, choice_id: String) -> void:
+	_send({"type": "dialog_choice", "npcId": npc_id, "choiceId": choice_id})
 
 func send_use_potion() -> void:
 	_send({"type": "use_potion"})
@@ -117,5 +121,7 @@ func _handle(msg: Dictionary) -> void:
 			quest_update.emit(msg.get("quest", {}))
 		"dialog":
 			dialog.emit(msg)
+		"dialog_close":
+			dialog_closed.emit()
 		"attack_rejected":
 			attack_rejected.emit(str(msg.get("reason", "")))

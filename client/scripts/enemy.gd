@@ -1,6 +1,7 @@
 extends Node2D
 ## Musuh di world (Tuyul/Hantu/Macan), digambar prosedural per jenis.
 ## Posisi & HP dari server (interpolasi); flash putih + lunge saat kena/nyerang.
+const UiThemeScript := preload("res://scripts/ui_theme.gd")
 
 var enemy_id := ""
 var kind := "tuyul"
@@ -101,13 +102,13 @@ func _draw() -> void:
 			draw_circle(Vector2(22 + lunge, -5 + bob * 0.5), 1.8, Color(0.1, 0.08, 0.08))
 			draw_line(Vector2(26 + lunge, 1 + bob * 0.5), Vector2(30 + lunge, 3 + bob * 0.5), Color(0.5, 0.15, 0.15), 2.0)
 	# nama + bar HP
-	var font := ThemeDB.fallback_font
-	var text_size := font.get_string_size(enemy_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+	var font := UiThemeScript.body_bold_font()
+	var text_size := font.get_string_size(enemy_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	var top := -38.0 if kind != "hantu" else -46.0
 	draw_string(font, Vector2(-text_size.x / 2.0 + 1, top + 1), enemy_name,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.7))
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0, 0, 0, 0.7))
 	draw_string(font, Vector2(-text_size.x / 2.0, top), enemy_name,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.75, 0.7))
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.75, 0.7))
 	var ratio := clampf(float(hp) / float(maxi(max_hp, 1)), 0.0, 1.0)
 	draw_rect(Rect2(-19, top + 4, 38, 6), Color(0, 0, 0, 0.55))
 	draw_rect(Rect2(-18, top + 5, 36.0 * ratio, 4), Color(0.9, 0.3, 0.25))

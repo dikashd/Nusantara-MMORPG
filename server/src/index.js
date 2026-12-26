@@ -54,9 +54,9 @@ if (process.env.DATA_ENCRYPTION_KEY && /^[0-9a-fA-F]{64}$/.test(process.env.DATA
 export const WORLD = { width: 1600, height: 1200, maxSpeed: 230 }; // px, px/detik
 const PLAZA = { x: 800, y: 600 };
 const CLASSES = {
-  pendekar: { hp: 140, atk: 16, def: 6, range: 78, cooldownMs: 650 },
-  dukun: { hp: 90, atk: 20, def: 3, range: 160, cooldownMs: 900 },
-  pemburu: { hp: 110, atk: 18, def: 4, range: 190, cooldownMs: 750 },
+  pendekar: { hp: 140, mp: 50, atk: 16, def: 6, range: 78, cooldownMs: 650 },
+  dukun: { hp: 90, mp: 100, atk: 20, def: 3, range: 160, cooldownMs: 900 },
+  pemburu: { hp: 110, mp: 70, atk: 18, def: 4, range: 190, cooldownMs: 750 },
 };
 const xpToNext = (level) => 40 * level + 20 * level * level; // Lv1->2: 60 XP (cepat di awal)
 const ENEMY_TYPES = {
@@ -70,7 +70,7 @@ const ENEMY_SPAWNS = [
   ['hantu', 1250, 900], ['hantu', 1360, 1010], ['hantu', 1140, 1030],
   ['macan', 250, 860], ['macan', 1360, 240], ['macan', 1040, 150],
 ];
-const NPCS = [{ id: 'tetua_wirya', name: 'Tetua Wirya', x: 884, y: 532 }];
+const NPCS = [{ id: 'tetua_wirya', name: 'Tetua Wirya', role: 'Tetua Desa', x: 884, y: 532 }];
 // Quest berantai Tetua Wirya. Stage 0=belum ambil, 1=buru tuyul,
 // 2=buru macan, 3=selesai. status: available/active/ready/done.
 const QUEST = {
@@ -95,6 +95,16 @@ db.exec(fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8'));
 // Migrasi DB lama (sebelum kolom potions ada).
 if (!db.prepare("PRAGMA table_info(characters)").all().some((c) => c.name === 'potions')) {
   db.exec('ALTER TABLE characters ADD COLUMN potions INTEGER NOT NULL DEFAULT 1');
+}
+// Migrasi DB lama (sebelum kolom mp/max_mp ada, D01-H11): backfill dari
+// basis MP kelas + 6 per level di atas 1, MP terisi penuh.
+if (!db.prepare("PRAGMA table_info(characters)").all().some((c) => c.name === 'mp')) {
+  db.exec('ALTER TABLE characters ADD COLUMN mp INTEGER NOT NULL DEFAULT 0');
+  db.exec('ALTER TABLE characters ADD COLUMN max_mp INTEGER NOT NULL DEFAULT 0');
+  for (const [cls, base] of Object.entries(CLASSES)) {
+    db.prepare('UPDATE characters SET max_mp = ? + 6 * (level - 1), mp = ? + 6 * (level - 1) WHERE class = ? AND max_mp = 0')
+      .run(base.mp, base.mp, cls);
+  }
 }
 const now = () => new Date().toISOString();
 
@@ -183,8 +193,8 @@ const publicUser = (u) => ({ id: u.id, username: u.username, email: decryptField
 const publicChar = (c) => ({
   id: c.id, name: c.name, class: c.class, level: c.level, xp: c.xp,
   xp_next: xpToNext(c.level),
-  hp: c.hp, max_hp: c.max_hp, gold: c.gold, potions: c.potions ?? 1,
-  pos_x: c.pos_x, pos_y: c.pos_y,
+  hp: c.hp, max_hp: c.max_hp, mp: c.mp ?? 0, max_mp: c.max_mp ?? 0,
+  gold: c.gold, potions: c.potions ?? 1, pos_x: c.pos_x, pos_y: c.pos_y,
   created_at: c.created_at, updated_at: c.updated_at,
 });
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -246,9 +256,10 @@ const server = http.createServer(async (req, res) => {
       if (count >= 3) return sendJson(res, 409, { error: 'maksimal 3 karakter per akun' });
       if (db.prepare('SELECT id FROM characters WHERE name = ?').get(name)) return sendJson(res, 409, { error: 'nama karakter sudah dipakai' });
       const hp = CLASSES[cls].hp;
+      const mp = CLASSES[cls].mp;
       const info = db.prepare(
-        'INSERT INTO characters (user_id, name, class, hp, max_hp, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run(user.id, name, cls, hp, hp, now(), now());
+        'INSERT INTO characters (user_id, name, class, hp, max_hp, mp, max_mp, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(user.id, name, cls, hp, hp, mp, mp, now(), now());
       const c = db.prepare('SELECT * FROM characters WHERE id = ?').get(info.lastInsertRowid);
       return sendJson(res, 201, { character: publicChar(c) });
     }
@@ -299,7 +310,8 @@ function broadcast(obj, exceptId = null) {
 const snapshot = (p) => ({
   characterId: p.char.id, name: p.char.name, class: p.char.class,
   level: p.char.level, xp: p.char.xp, xp_next: xpToNext(p.char.level),
-  hp: p.char.hp, max_hp: p.char.max_hp, gold: p.char.gold,
+  hp: p.char.hp, max_hp: p.char.max_hp, mp: p.char.mp ?? 0, max_mp: p.char.max_mp ?? 0,
+  gold: p.char.gold,
   potions: p.char.potions ?? 1, x: p.x, y: p.y, dir: p.dir,
 });
 function persistPosition(p) {
@@ -308,9 +320,10 @@ function persistPosition(p) {
 }
 function persistStats(p) {
   const c = p.char;
-  db.prepare(`UPDATE characters SET level = ?, xp = ?, hp = ?, max_hp = ?, gold = ?,
-    potions = ?, pos_x = ?, pos_y = ?, updated_at = ? WHERE id = ?`)
-    .run(c.level, c.xp, c.hp, c.max_hp, c.gold, c.potions ?? 1, p.x, p.y, now(), c.id);
+  db.prepare(`UPDATE characters SET level = ?, xp = ?, hp = ?, max_hp = ?, mp = ?, max_mp = ?,
+    gold = ?, potions = ?, pos_x = ?, pos_y = ?, updated_at = ? WHERE id = ?`)
+    .run(c.level, c.xp, c.hp, c.max_hp, c.mp ?? 0, c.max_mp ?? 0, c.gold,
+      c.potions ?? 1, p.x, p.y, now(), c.id);
 }
 function sendStats(p, extra = {}) {
   const msg = JSON.stringify({ type: 'player_stats', ...snapshot(p), ...extra });
@@ -326,6 +339,8 @@ function gainXp(p, amount) {
     c.level += 1;
     c.max_hp += 12;
     c.hp = c.max_hp; // naik level = pulih penuh (reward yang terasa)
+    c.max_mp = (c.max_mp ?? CLASSES[c.class].mp) + 6;
+    c.mp = c.max_mp;
     leveled = true;
   }
   return leveled;
@@ -385,16 +400,43 @@ function questOnKill(p, kind) {
   saveQuest(p.char.id, q);
   p.ws.send(JSON.stringify({ type: 'quest_update', quest: getQuest(p.char.id) }));
 }
+// Pilihan dialog per status quest (D01-H14): tombol pertama menutup
+// percakapan, tombol kedua bertanya (lore/tips, tanpa mengubah state).
+const DIALOG_LORE = {
+  lore_hutan: 'Hutan itu dulu tempat warga mencari kayu dan madu. Sejak tuyul-tuyul '
+    + 'datang, gabah di lumbung hilang tiap malam dan warga takut masuk hutan.',
+  lore_macan: 'Macan Kumbang itu hitam legam, matanya menyala di gelap. Ia memangsa '
+    + 'ternak di tepi hutan. Dekati dari samping, dan jangan ragu minum potion.',
+  lore_desa: 'Warga mulai berani membuka lumbung lagi dan anak-anak bermain di '
+    + 'alun-alun. Semua berkat keberanianmu, Nak.',
+  tips: 'Tuyul lincah tapi rapuh — serang saat ia mendekat. Macan jauh lebih kuat: '
+    + 'jaga jarak, pukul lalu mundur. Potion jangan disimpan sampai sekarat.',
+};
+function dialogPayload(p, text, choices) {
+  return JSON.stringify({
+    type: 'dialog', npcId: 'tetua_wirya', name: 'Tetua Wirya', role: 'Tetua Desa',
+    text, choices, quest: getQuest(p.char.id),
+  });
+}
 function talkToNpc(p) {
   const q = getQuest(p.char.id);
   let text;
+  let choices;
   if (q.status === 'available') {
     q.stage = 1; q.progress = 0; q.status = 'active'; saveQuest(p.char.id, q);
     text = 'Nak, tuyul-tuyul mengganggu hutan desa dan mencuri gabah warga. '
       + 'Kalahkan 5 Tuyul, lalu kembali padaku. Hati-hati, macan juga berkeliaran.';
+    choices = [
+      { id: 'accept', label: 'Siap, Tetua. Tuyul itu akan kubasmi.' },
+      { id: 'lore_hutan', label: 'Sebenarnya ada apa di hutan desa?' },
+    ];
   } else if (q.status === 'active') {
     const s = QUEST.stages[q.stage];
     text = `Tugasmu belum tuntas: ${s.label} (${q.progress}/${s.need}). Jaga dirimu, minum potion bila terluka.`;
+    choices = [
+      { id: 'ok', label: 'Baik, kulanjutkan tugasnya.' },
+      { id: 'tips', label: 'Ada saran menghadapi mereka?' },
+    ];
   } else if (q.status === 'ready') {
     const reward = QUEST.stages[q.stage].reward;
     p.char.gold += reward.gold;
@@ -408,14 +450,30 @@ function talkToNpc(p) {
     text = q.status === 'done'
       ? `Luar biasa! Hutan desa aman kembali. Terimalah ${reward.gold} gold dan ${reward.potions} potion. Namamu akan dikenang warga.`
       : `Kerja bagus! Ini ${reward.gold} gold dan ${reward.potions} potion. Tapi Macan Kumbang masih mengancam — kalahkan 3 ekor, Nak.`;
+    choices = [
+      { id: 'thanks', label: 'Terima kasih, Tetua.' },
+      q.status === 'done'
+        ? { id: 'lore_desa', label: 'Bagaimana keadaan desa sekarang?' }
+        : { id: 'lore_macan', label: 'Seberapa bahaya Macan Kumbang itu?' },
+    ];
   } else {
     text = 'Desa berutang budi padamu. Istirahatlah di alun-alun, HP-mu pulih perlahan di sini.';
+    choices = [
+      { id: 'ok', label: 'Sampai jumpa, Tetua.' },
+      { id: 'lore_desa', label: 'Bagaimana keadaan desa sekarang?' },
+    ];
   }
-  p.ws.send(JSON.stringify({
-    type: 'dialog', npcId: 'tetua_wirya', name: 'Tetua Wirya', text,
-    quest: getQuest(p.char.id),
-  }));
+  p.ws.send(dialogPayload(p, text, choices));
   p.ws.send(JSON.stringify({ type: 'quest_update', quest: getQuest(p.char.id) }));
+}
+function dialogChoice(p, choiceId) {
+  const lore = DIALOG_LORE[String(choiceId || '')];
+  if (lore) {
+    p.ws.send(dialogPayload(p, lore, [{ id: 'close', label: 'Mengerti, Tetua.' }]));
+  } else {
+    // accept/ok/thanks/close (dan id tak dikenal): tutup percakapan.
+    p.ws.send(JSON.stringify({ type: 'dialog_close' }));
+  }
 }
 const sanitizeChat = (text) => String(text || '')
   .replace(/[\u0000-\u001f\u007f<>]/g, '')
@@ -539,13 +597,14 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    if (msg.type === 'talk_npc') {
+    if (msg.type === 'talk_npc' || msg.type === 'dialog_choice') {
       const npc = NPCS.find((n) => n.id === String(msg.npcId || ''));
       if (!npc || Math.hypot(npc.x - me.x, npc.y - me.y) > 110) {
         ws.send(JSON.stringify({ type: 'system', text: 'Terlalu jauh dari NPC.' }));
         return;
       }
-      talkToNpc(me);
+      if (msg.type === 'talk_npc') talkToNpc(me);
+      else dialogChoice(me, msg.choiceId);
       return;
     }
 
@@ -586,6 +645,7 @@ function killPlayer(p) {
   const goldLost = Math.floor(p.char.gold * 0.1);
   p.char.gold -= goldLost;
   p.char.hp = p.char.max_hp;
+  p.char.mp = p.char.max_mp ?? p.char.mp;
   p.x = PLAZA.x; p.y = PLAZA.y;
   for (const e of enemies.values()) if (e.targetId === p.char.id) { e.targetId = null; e.state = 'return'; }
   persistStats(p);
@@ -674,12 +734,19 @@ setInterval(() => {
       enemies: [...enemies.values()].filter((e) => e.state !== 'dead').map(enemySnapshot),
     });
   }
-  // regen HP di luar combat (tidak diserang 5 detik): +5/detik
+  // regen HP di luar combat (tidak diserang 5 detik): +5/detik.
+  // Regen MP selalu +5/detik (konsumsi MP skill menyusul sistem skill).
   for (const p of players.values()) {
+    let changed = false;
     if (p.char.hp > 0 && p.char.hp < p.char.max_hp && t - (p.lastHurtAt || 0) > 5000) {
       p.char.hp = Math.min(p.char.max_hp, p.char.hp + 1);
-      if (p.char.hp % 5 === 0 || p.char.hp >= p.char.max_hp) { persistStats(p); sendStats(p); }
+      changed = p.char.hp % 5 === 0 || p.char.hp >= p.char.max_hp;
     }
+    if (p.char.hp > 0 && (p.char.mp ?? 0) < (p.char.max_mp ?? 0)) {
+      p.char.mp = Math.min(p.char.max_mp, p.char.mp + 1);
+      changed = changed || p.char.mp % 5 === 0 || p.char.mp >= p.char.max_mp;
+    }
+    if (changed) { persistStats(p); sendStats(p); }
   }
 }, 200).unref();
 

@@ -112,6 +112,23 @@ async function main() {
   const dialog = await c.waitFor((m) => m.type === 'dialog');
   check('dialog Tetua + quest aktif tahap 1', dialog.name === 'Tetua Wirya' && c.quest.status === 'active' && c.quest.stage === 1, JSON.stringify(c.quest));
 
+  // pilihan dialog (D01-H14): accept + tanya lore, lore tak mengubah quest
+  check('dialog membawa role + 2 pilihan (accept/lore)',
+    dialog.role === 'Tetua Desa' && Array.isArray(dialog.choices)
+    && dialog.choices.map((x) => x.id).join(',') === 'accept,lore_hutan',
+    JSON.stringify(dialog.choices));
+  c.inbox.length = 0;
+  c.send({ type: 'dialog_choice', npcId: 'tetua_wirya', choiceId: 'lore_hutan' });
+  const lore = await c.waitFor((m) => m.type === 'dialog');
+  check('pilihan lore -> dialog lanjutan, quest tetap aktif tahap 1',
+    lore.text !== dialog.text && lore.choices[0].id === 'close'
+    && c.quest.status === 'active' && c.quest.stage === 1,
+    JSON.stringify({ text: lore.text, quest: c.quest }));
+  c.inbox.length = 0;
+  c.send({ type: 'dialog_choice', npcId: 'tetua_wirya', choiceId: 'close' });
+  await c.waitFor((m) => m.type === 'dialog_close');
+  check('pilihan close -> dialog_close dari server', true);
+
   // bunuh tuyul sampai quest ready (5 ekor, respawn 8 dtk di titik yang sama)
   const goldBefore = c.stats.gold;
   let kills = 0;

@@ -5,29 +5,29 @@ Scheduler tiap 1 jam mengambil **task pertama yang belum tercentang** dari atas,
 
 ## Hari 1 — 26 Dec 2026 — Art direction, pipeline asset & UI theme navy-emas
 
-- [ ] D01-H00 | Audit visual screenshot sekarang vs referensi Nusantara RPG, daftar gap detail | Selesai bila: smoke/headless test PASS + commit.
-- [ ] D01-H01 | Moodboard & palet final: navy gelap, emas, coklat batu, hijau lumut, merah bata | Selesai bila: screenshot diperiksa visual + commit.
-- [ ] D01-H02 | RINGAN: review palet & catat keputusan warna (build video 02:00) | Selesai bila: catatan tertulis di PROGRESS, tanpa render/export berat.
-- [ ] D01-H03 | Style guide pixel 16-bit: sprite karakter 48x64, tile 32x32, outline & shading | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
-- [ ] D01-H04 | Pipeline asset: struktur folder, penamaan, atlas, setting import pixel-crisp | Selesai bila: perbandingan sebelum/sesudah tercatat + commit.
-- [ ] D01-H05 | Generator sprite prosedural tingkat lanjut: shading berlapis, ukiran, glow | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
-- [ ] D01-H06 | UI theme Godot: StyleBox panel navy, border emas, sudut ukiran | Selesai bila: smoke/headless test PASS + commit.
-- [ ] D01-H07 | Font pixel untuk judul + font body terbaca, cek lisensi bersih | Selesai bila: screenshot diperiksa visual + commit.
-- [ ] D01-H08 | RINGAN: catat lisensi font/asset ke docs (sesi RPG 08:00) | Selesai bila: catatan tertulis di PROGRESS, tanpa render/export berat.
-- [ ] D01-H09 | Redesign layar login: latar candi batu berukir, kabut, lentera menyala | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
-- [ ] D01-H10 | Kartu pilih karakter 3 kelas dengan portrait detail berbusana Nusantara | Selesai bila: perbandingan sebelum/sesudah tercatat + commit.
-- [ ] D01-H11 | HUD baru: kartu HP/MP/XP, portrait, gold, frame emas | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
-- [ ] D01-H12 | Ikon tombol serang, skill, potion gaya pixel detail | Selesai bila: smoke/headless test PASS + commit.
-- [ ] D01-H13 | Panel chat, quest tracker, frame minimap navy-emas | Selesai bila: screenshot diperiksa visual + commit.
-- [ ] D01-H14 | Panel dialog NPC: nama, portrait, tombol pilihan | Selesai bila: test otomatis PASS, tanpa error console + commit.
-- [ ] D01-H15 | Tooltip item/skill dengan frame & rarity color | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
-- [ ] D01-H16 | Loading screen art candi + tips bermain berganti | Selesai bila: perbandingan sebelum/sesudah tercatat + commit.
-- [ ] D01-H17 | Overlay vignette + kabut tepi layar, transisi fade antar scene | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
-- [ ] D01-H18 | Pencahayaan lentera: point light flicker hangat di titik kunci | Selesai bila: smoke/headless test PASS + commit.
-- [ ] D01-H19 | Partikel ambient: debu emas & kunang-kunang melayang | Selesai bila: screenshot diperiksa visual + commit.
-- [ ] D01-H20 | Screenshot login + world UI baru, periksa visual | Selesai bila: test otomatis PASS, tanpa error console + commit.
-- [ ] D01-H21 | Perbaiki kontras teks & scaling UI layar kecil/mobile | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
-- [ ] D01-H22 | RINGAN: laporan harian Hari 1 + update PROGRESS (build video 22:00) | Selesai bila: catatan tertulis di PROGRESS, tanpa render/export berat.
+- [x] D01-H00 | Audit visual screenshot sekarang vs referensi Nusantara RPG, daftar gap detail | Selesai bila: smoke/headless test PASS + commit.
+- [x] D01-H01 | Moodboard & palet final: navy gelap, emas, coklat batu, hijau lumut, merah bata | Selesai bila: screenshot diperiksa visual + commit.
+- [x] D01-H02 | RINGAN: review palet & catat keputusan warna (build video 02:00) | Selesai bila: catatan tertulis di PROGRESS, tanpa render/export berat.
+- [x] D01-H03 | Style guide pixel 16-bit: sprite karakter 48x64, tile 32x32, outline & shading | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
+- [x] D01-H04 | Pipeline asset: struktur folder, penamaan, atlas, setting import pixel-crisp | Selesai bila: perbandingan sebelum/sesudah tercatat + commit.
+- [x] D01-H05 | Generator sprite prosedural tingkat lanjut: shading berlapis, ukiran, glow | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
+- [x] D01-H06 | UI theme Godot: StyleBox panel navy, border emas, sudut ukiran | Selesai bila: smoke/headless test PASS + commit.
+- [x] D01-H07 | Font pixel untuk judul + font body terbaca, cek lisensi bersih | Selesai bila: screenshot diperiksa visual + commit.
+- [x] D01-H08 | RINGAN: catat lisensi font/asset ke docs (sesi RPG 08:00) | Selesai bila: catatan tertulis di PROGRESS, tanpa render/export berat.
+- [x] D01-H09 | Redesign layar login: latar candi batu berukir, kabut, lentera menyala | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
+- [x] D01-H10 | Kartu pilih karakter 3 kelas dengan portrait detail berbusana Nusantara | Selesai bila: perbandingan sebelum/sesudah tercatat + commit.
+- [x] D01-H11 | HUD baru: kartu HP/MP/XP, portrait, gold, frame emas | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
+- [x] D01-H12 | Ikon tombol serang, skill, potion gaya pixel detail | Selesai bila: smoke/headless test PASS + commit.
+- [x] D01-H13 | Panel chat, quest tracker, frame minimap navy-emas | Selesai bila: screenshot diperiksa visual + commit.
+- [x] D01-H14 | Panel dialog NPC: nama, portrait, tombol pilihan | Selesai bila: test otomatis PASS, tanpa error console + commit.
+- [x] D01-H15 | Tooltip item/skill dengan frame & rarity color | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
+- [x] D01-H16 | Loading screen art candi + tips bermain berganti | Selesai bila: perbandingan sebelum/sesudah tercatat + commit.
+- [x] D01-H17 | Overlay vignette + kabut tepi layar, transisi fade antar scene | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
+- [x] D01-H18 | Pencahayaan lentera: point light flicker hangat di titik kunci | Selesai bila: smoke/headless test PASS + commit.
+- [x] D01-H19 | Partikel ambient: debu emas & kunang-kunang melayang | Selesai bila: screenshot diperiksa visual + commit.
+- [x] D01-H20 | Screenshot login + world UI baru, periksa visual | Selesai bila: test otomatis PASS, tanpa error console + commit.
+- [x] D01-H21 | Perbaiki kontras teks & scaling UI layar kecil/mobile | Selesai bila: cek manual terstruktur tercatat di PROGRESS + commit.
+- [x] D01-H22 | RINGAN: laporan harian Hari 1 + update PROGRESS (build video 22:00) | Selesai bila: catatan tertulis di PROGRESS, tanpa render/export berat.
 - [ ] D01-H23 | Uji headless UI baru + commit checkpoint visual Hari 1 | Selesai bila: hasil terverifikasi (uji/screenshot/log) + commit.
 
 ## Hari 2 — 27 Dec 2026 — Sprite karakter 3 kelas, 4 arah, jalan & serang

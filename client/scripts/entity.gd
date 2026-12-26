@@ -2,6 +2,7 @@ extends Node2D
 ## Satu karakter di world (diri sendiri atau pemain lain), digambar prosedural.
 ## Warna per kelas; nama + bar HP di atas kepala. Pemain lain diinterpolasi
 ## menuju posisi terakhir dari server agar geraknya halus.
+const UiThemeScript := preload("res://scripts/ui_theme.gd")
 
 const CLASS_COLORS := {
 	"pendekar": Color(0.78, 0.25, 0.2),
@@ -83,7 +84,7 @@ func _draw() -> void:
 	if is_self:
 		draw_arc(Vector2(0, 14), 18.0, 0.0, TAU, 32, Color(1, 0.85, 0.2, 0.8), 2.0)
 	# nama + level
-	var font := ThemeDB.fallback_font
+	var font := UiThemeScript.body_bold_font()
 	var label := "%s  Lv.%d" % [char_name, level]
 	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	draw_string(font, Vector2(-text_size.x / 2.0 + 1, -33), label,

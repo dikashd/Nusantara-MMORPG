@@ -1,6 +1,7 @@
 extends Node2D
 ## NPC desa (Tetua Wirya), digambar prosedural. Tanda ! / ? di atas kepala
 ## mengikuti status quest: ! = ada quest/lapor, ? = quest berjalan.
+const UiThemeScript := preload("res://scripts/ui_theme.gd")
 
 var npc_id := ""
 var npc_name := ""
@@ -36,7 +37,7 @@ func _draw() -> void:
 	draw_arc(Vector2(0, -18), 9.0, PI, TAU, 16, Color(0.92, 0.92, 0.9), 5.0)
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(-6, -11), Vector2(6, -11), Vector2(0, 2)]), Color(0.92, 0.92, 0.9))
-	var font := ThemeDB.fallback_font
+	var font := UiThemeScript.body_bold_font()
 	var label := npc_name
 	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
 	draw_string(font, Vector2(-text_size.x / 2.0 + 1, -33), label,
@@ -47,8 +48,9 @@ func _draw() -> void:
 		var bounce := sin(_phase) * 3.0
 		var col := Color(1, 0.85, 0.2) if marker == "!" else Color(0.75, 0.8, 0.85)
 		draw_circle(Vector2(0, -52 + bounce), 11.0, Color(0, 0, 0, 0.45))
-		var ms := font.get_string_size(marker, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
-		draw_string(font, Vector2(-ms.x / 2.0, -45 + bounce), marker,
+		var marker_font := UiThemeScript.title_font(700)
+		var ms := marker_font.get_string_size(marker, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
+		draw_string(marker_font, Vector2(-ms.x / 2.0, -45 + bounce), marker,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, col)
 
 func draw_ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
